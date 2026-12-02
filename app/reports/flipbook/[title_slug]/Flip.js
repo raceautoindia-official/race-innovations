@@ -359,10 +359,31 @@ function zoomFocusAt(x, y, target) {
   };
 }
 
-function ZoomView({ indices, aspect, vp, level, onLevel, onClose, focus }) {
+function ZoomView({
+  indices,
+  aspect,
+  vp,
+  level,
+  onLevel,
+  onClose,
+  focus,
+  canPrev,
+  canNext,
+  onPrev,
+  onNext,
+}) {
   const scrollRef = useRef(null);
   const centerRef = useRef(null);
   const tapRef = useRef({ x: 0, y: 0, at: 0, last: 0 });
+  const shownRef = useRef(indices.join(","));
+
+  // Moving to other pages while zoomed: start reading them from the top left.
+  useEffect(() => {
+    const key = indices.join(",");
+    if (key === shownRef.current) return;
+    shownRef.current = key;
+    scrollRef.current?.scrollTo(0, 0);
+  }, [indices]);
   const cols = indices.length;
   const baseW = Math.max(
     120,
@@ -490,6 +511,26 @@ function ZoomView({ indices, aspect, vp, level, onLevel, onClose, focus }) {
           </button>
         </div>
       </div>
+      {canPrev ? (
+        <button
+          type="button"
+          className="fb-zoom-nav fb-zoom-nav-prev"
+          onClick={onPrev}
+          aria-label="Previous page"
+        >
+          <IoChevronBack />
+        </button>
+      ) : null}
+      {canNext ? (
+        <button
+          type="button"
+          className="fb-zoom-nav fb-zoom-nav-next"
+          onClick={onNext}
+          aria-label="Next page"
+        >
+          <IoChevronForward />
+        </button>
+      ) : null}
       <div
         className="fb-zoom-scroll"
         ref={scrollRef}
@@ -784,6 +825,23 @@ export default function Flip() {
     setCurrentIndex(target);
   };
 
+  // Previous/next while zoomed: jump the book (hidden behind the zoom view)
+  // straight to the neighbouring spread or page, so the zoom view updates at
+  // once instead of after a page-turn animation.
+  const zoomStep = (dir) => {
+    if (dir > 0 ? atEnd : atStart) return;
+    const target = spread
+      ? dir > 0
+        ? start === 0
+          ? 1
+          : start + 2
+        : Math.max(0, start - 2)
+      : currentIndex + dir;
+    goToIndex(target);
+  };
+  const zoomStepRef = useRef(zoomStep);
+  zoomStepRef.current = zoomStep;
+
   const commitSlider = () => {
     if (sliderDraft === null) return;
     goToIndex(sliderDraft - 1);
@@ -884,6 +942,12 @@ export default function Flip() {
         if (zoomOpen) setZoomOpen(false);
         else if (thumbsOpen) setThumbsOpen(false);
         else if (isModalOpen) closeModal();
+        return;
+      }
+      if (zoomOpen && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+        // Turn pages rather than scroll the zoomed view sideways.
+        e.preventDefault();
+        zoomStepRef.current(e.key === "ArrowRight" ? 1 : -1);
         return;
       }
       if (zoomOpen || thumbsOpen || isModalOpen) return;
@@ -1117,6 +1181,10 @@ export default function Flip() {
                     onLevel={setZoomLevel}
                     onClose={closeZoom}
                     focus={zoomFocus}
+                    canPrev={!atStart}
+                    canNext={!atEnd}
+                    onPrev={() => zoomStep(-1)}
+                    onNext={() => zoomStep(1)}
                   />,
                   shellRef.current
                 )

@@ -479,6 +479,41 @@
   background: #ffffff;
 }
 
+/* Previous/next while zoomed: fixed over the scrolling pages, centred in the
+   area below the zoom bar (56px). */
+.fb-zoom-nav {
+  position: absolute;
+  top: calc(50% + 28px);
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(22, 24, 30, 0.6);
+  color: #ffffff;
+  font-size: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: background 0.2s ease;
+}
+
+.fb-zoom-nav:hover {
+  background: rgba(22, 24, 30, 0.82);
+}
+
+.fb-zoom-nav-prev {
+  left: 10px;
+}
+
+.fb-zoom-nav-next {
+  right: 10px;
+}
+
 /* ── Responsive ──────────────────────────────────────────────────────── */
 @media (max-width: 639px) {
   .fb-topbar {
