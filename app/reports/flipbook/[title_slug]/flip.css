@@ -203,17 +203,19 @@
 }
 
 /* ── Side arrows (desktop) ───────────────────────────────────────────── */
+/* Sits at the screen edge and may overlap the page's blank outer margin,
+   so it's dark enough to stand out on white as well as on the backdrop. */
 .fb-side-btn {
   position: absolute;
   top: 50%;
-  width: 52px;
-  height: 52px;
-  margin-top: -26px;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(22, 24, 30, 0.55);
   color: #ffffff;
-  font-size: 26px;
+  font-size: 22px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -224,7 +226,7 @@
 }
 
 .fb-side-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(22, 24, 30, 0.78);
   transform: scale(1.06);
 }
 
@@ -234,11 +236,11 @@
 }
 
 .fb-side-btn-left {
-  left: 14px;
+  left: 4px;
 }
 
 .fb-side-btn-right {
-  right: 14px;
+  right: 4px;
 }
 
 /* ── Bottom toolbar ──────────────────────────────────────────────────── */

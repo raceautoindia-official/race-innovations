@@ -136,8 +136,11 @@ function computeLayout(vp, aspect, viewMode) {
   const compact = vp.h < 520; // phone in landscape: no top bar
   const top = compact ? 0 : vp.w < 640 ? 48 : 56;
   const bottom = (vp.w < 640 || compact ? 56 : 64) + vp.safeBottom;
-  const side = !vp.touch && vp.w >= 900 ? 76 : 8;
-  const gap = compact ? 8 : 20;
+  // Round prev/next buttons at the screen edges on mouse-driven screens. The
+  // book may run under their inner half: that's the page's blank margin.
+  const sideButtons = !vp.touch && vp.w >= 900;
+  const side = sideButtons ? 28 : 8;
+  const gap = compact ? 8 : 12;
 
   const availW = Math.max(160, vp.w - side * 2);
   const availH = Math.max(160, vp.h - top - bottom - gap * 2);
@@ -165,6 +168,7 @@ function computeLayout(vp, aspect, viewMode) {
     compact,
     spread,
     rotated: false,
+    sideButtons,
     canToggle: canDouble,
     pageW: page.w,
     pageH: page.h,
@@ -241,6 +245,29 @@ function enhancePageFlip(pf, rotated) {
 
   // Count slightly slower flicks as swipes (page-flip's default is 250 ms).
   if (ui) ui.swipeTimeout = 450;
+
+  // A click near a page corner turns the page (page-flip's own behaviour),
+  // but a double-click opens the zoom view: wait briefly after a click and
+  // drop the turn if a second click follows, so a double-click doesn't turn
+  // two pages before zooming.
+  let pendingClick = null;
+  const userStop = pf.userStop.bind(pf);
+  pf.userStop = (pos, isSwipe = false) => {
+    if (pf.isUserTouch && !isSwipe && !pf.isUserMove) {
+      pf.isUserTouch = false;
+      if (pendingClick) {
+        clearTimeout(pendingClick);
+        pendingClick = null;
+        return;
+      }
+      pendingClick = setTimeout(() => {
+        pendingClick = null;
+        controller.flip(pos);
+      }, 280);
+      return;
+    }
+    userStop(pos, isSwipe);
+  };
 }
 
 // With a cover, spreads are [0], [1,2], [3,4]... Returns the left page.
@@ -299,7 +326,7 @@ const BookPage = forwardRef(function BookPage({ index }, ref) {
       />
     ) : null;
   return (
-    <div ref={ref} className="fb-page" data-density={hard ? "hard" : "soft"}>
+    <div ref={ref} className="fb-page" data-index={index} data-density={hard ? "hard" : "soft"}>
       <div className="fb-page-inner">
         {rotH ? (
           <div className="fb-page-upright" style={{ width, height: rotH }}>
@@ -313,9 +340,29 @@ const BookPage = forwardRef(function BookPage({ index }, ref) {
   );
 });
 
-function ZoomView({ indices, aspect, vp, level, onLevel, onClose }) {
+// Where on which page a double-click/double-tap landed, as fractions of the
+// page, so the zoom view can open centred on that spot. The canvas is
+// measured because it is upright on screen even when the book is turned.
+function zoomFocusAt(x, y, target) {
+  const hit = target?.closest?.(".fb-page[data-index]")
+    ? target
+    : document.elementFromPoint(x, y);
+  const pageEl = hit?.closest?.(".fb-page[data-index]");
+  if (!pageEl) return null;
+  const r = (pageEl.querySelector("canvas") || pageEl).getBoundingClientRect();
+  if (!r.width || !r.height) return null;
+  const clamp = (v) => Math.min(1, Math.max(0, v));
+  return {
+    index: Number(pageEl.dataset.index),
+    fx: clamp((x - r.left) / r.width),
+    fy: clamp((y - r.top) / r.height),
+  };
+}
+
+function ZoomView({ indices, aspect, vp, level, onLevel, onClose, focus }) {
   const scrollRef = useRef(null);
   const centerRef = useRef(null);
+  const tapRef = useRef({ x: 0, y: 0, at: 0, last: 0 });
   const cols = indices.length;
   const baseW = Math.max(
     120,
@@ -350,6 +397,61 @@ function ZoomView({ indices, aspect, vp, level, onLevel, onClose }) {
       el.scrollTop = c.y * el.scrollHeight - el.clientHeight / 2;
     });
   }, [level]);
+
+  // On opening, centre the spot that was double-clicked (or the middle of
+  // the pages, starting from the top, when opened from the Zoom button).
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return undefined;
+    const frame = requestAnimationFrame(() => {
+      const pos = focus ? indices.indexOf(focus.index) : -1;
+      const pageEl = pos >= 0 ? el.querySelectorAll(".fb-zoom-page")[pos] : null;
+      if (pageEl) {
+        const p = pageEl.getBoundingClientRect();
+        const s = el.getBoundingClientRect();
+        el.scrollLeft += p.left - s.left + focus.fx * p.width - el.clientWidth / 2;
+        el.scrollTop += p.top - s.top + focus.fy * p.height - el.clientHeight / 2;
+      } else {
+        el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2;
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+    // Only when the zoom view opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Double-click, or double-tap with one finger, zooms back out.
+  const onDoubleClick = () => {
+    window.getSelection?.()?.removeAllRanges();
+    onClose();
+  };
+  const onTouchStart = (e) => {
+    if (e.touches.length !== 1) {
+      tapRef.current.last = 0;
+      return;
+    }
+    const t = e.touches[0];
+    tapRef.current = { ...tapRef.current, x: t.clientX, y: t.clientY, at: Date.now() };
+  };
+  const onTouchEnd = (e) => {
+    if (e.touches.length > 0) return; // a pinch is still going on
+    const t = e.changedTouches[0];
+    const tap = tapRef.current;
+    const now = Date.now();
+    if (Math.hypot(t.clientX - tap.x, t.clientY - tap.y) > 12 || now - tap.at > 300) {
+      tap.last = 0;
+      return;
+    }
+    if (now - tap.last < 320) {
+      // Stops the browser turning these taps into a click/dblclick on
+      // whatever is underneath once the zoom view has gone.
+      e.preventDefault();
+      tap.last = 0;
+      onClose();
+    } else {
+      tap.last = now;
+    }
+  };
 
   const label =
     cols > 1 ? `Pages ${indices[0] + 1}–${indices[1] + 1}` : `Page ${indices[0] + 1}`;
@@ -388,7 +490,13 @@ function ZoomView({ indices, aspect, vp, level, onLevel, onClose }) {
           </button>
         </div>
       </div>
-      <div className="fb-zoom-scroll" ref={scrollRef}>
+      <div
+        className="fb-zoom-scroll"
+        ref={scrollRef}
+        onDoubleClick={onDoubleClick}
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
+      >
         <div className="fb-zoom-pages">
           {indices.map((i) => (
             <ReactPdfPage
@@ -510,6 +618,8 @@ export default function Flip() {
   const [viewMode, setViewMode] = useState("auto");
   const [zoomOpen, setZoomOpen] = useState(false);
   const [zoomLevel, setZoomLevel] = useState(2);
+  const [zoomFocus, setZoomFocus] = useState(null);
+  const zoomClosedAtRef = useRef(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [canFullscreen, setCanFullscreen] = useState(false);
   const [thumbsOpen, setThumbsOpen] = useState(false);
@@ -680,23 +790,38 @@ export default function Flip() {
     setSliderDraft(null);
   };
 
-  const openZoom = useCallback(() => {
-    if (!numPages) return;
-    setZoomLevel(window.innerWidth < 768 ? 2 : 1.5);
-    setZoomOpen(true);
-  }, [numPages]);
+  // focus: where the reader double-clicked (see zoomFocusAt); buttons pass
+  // a click event or nothing, which opens on the middle of the pages.
+  const openZoom = useCallback(
+    (focus) => {
+      if (!numPages) return;
+      setZoomFocus(focus && typeof focus.index === "number" ? focus : null);
+      // Small screens start further in when two pages share the width, so
+      // the zoomed page ends up well over a screen wide either way.
+      setZoomLevel(window.innerWidth < 768 ? (spread ? 3 : 2) : 1.5);
+      setZoomOpen(true);
+    },
+    [numPages, spread]
+  );
+  const closeZoom = useCallback(() => {
+    zoomClosedAtRef.current = Date.now();
+    setZoomOpen(false);
+  }, []);
 
   const toggleFullscreen = () => {
     if (document.fullscreenElement) document.exitFullscreen?.();
     else document.documentElement.requestFullscreen?.().catch(() => {});
   };
 
-  // Double-tap (touch) or double-click opens the zoom view.
+  // Double-tap (touch) or double-click opens the zoom view on that spot; the
+  // same gesture inside the zoom view closes it again.
   // Zoom and thumbnails are portalled out of the stage, but React still
   // bubbles their events through it.
   const fromOverlay = (e) => !!e.target.closest?.(".fb-zoom, .fb-thumbs");
   const onStageDoubleClick = (e) => {
-    if (!fromOverlay(e)) openZoom();
+    // A double-click that just closed the zoom view mustn't reopen it.
+    if (fromOverlay(e) || Date.now() - zoomClosedAtRef.current < 600) return;
+    openZoom(zoomFocusAt(e.clientX, e.clientY, e.target));
   };
   const onStageTouchStart = (e) => {
     if (e.touches.length !== 1 || fromOverlay(e)) return;
@@ -712,7 +837,8 @@ export default function Flip() {
     if (moved > 12 || now - tap.at > 300) return;
     if (now - tap.last < 320) {
       tapRef.current.last = 0;
-      openZoom();
+      if (now - zoomClosedAtRef.current < 600) return;
+      openZoom(zoomFocusAt(t.clientX, t.clientY, e.target));
     } else {
       tapRef.current.last = now;
     }
@@ -989,7 +1115,8 @@ export default function Flip() {
                     vp={vp}
                     level={zoomLevel}
                     onLevel={setZoomLevel}
-                    onClose={() => setZoomOpen(false)}
+                    onClose={closeZoom}
+                    focus={zoomFocus}
                   />,
                   shellRef.current
                 )
@@ -1085,7 +1212,7 @@ export default function Flip() {
           </>
         ) : null}
 
-        {ready && !phone && layout.side > 8 ? (
+        {ready && !phone && layout.sideButtons ? (
           <>
             <button
               type="button"
