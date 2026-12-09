@@ -645,6 +645,9 @@ export default function Flip() {
   const [pdfUrl, setPdfUrl] = useState("");
   const [title, setTitle] = useState("");
   const [showDownload, setShowDownload] = useState(false);
+  // The flipbook shown (the newest one when an address is shared by
+  // re-uploads), so the download password is checked against that one.
+  const [flipbookId, setFlipbookId] = useState(null);
   const [fallbackAspect, setFallbackAspect] = useState(FORMAT_ASPECT["a4-landscape"]);
   const [notFound, setNotFound] = useState(false);
 
@@ -694,7 +697,10 @@ export default function Flip() {
 
         setPdfUrl(s3Url(data.content));
         setTitle(data.title || "");
-        setShowDownload(data.download !== 0);
+        setFlipbookId(data.id ?? null);
+        // Downloads always need the flipbook's password; without one set,
+        // there's no Download button ("Download locked" in the phone menu).
+        setShowDownload(data.download !== 0 && data.has_password !== false);
         setFallbackAspect(
           FORMAT_ASPECT[data.page_format] || FORMAT_ASPECT["a4-landscape"]
         );
@@ -973,6 +979,7 @@ export default function Flip() {
   const handlePasswordSubmit = async () => {
     try {
       const response = await axios.post("/api/flipbook/verify-password", {
+        id: flipbookId,
         title_slug,
         password,
       });
@@ -985,8 +992,11 @@ export default function Flip() {
         setPasswordError("Incorrect password, please try again.");
       }
     } catch (error) {
-      console.error("Password verification error:", error);
-      setPasswordError("Incorrect password, please try again.");
+      const status = error?.response?.status;
+      if (status === 401) setPasswordError("Incorrect password, please try again.");
+      else if (status === 403) setPasswordError("Downloading isn't enabled for this report.");
+      else if (status === 429) setPasswordError("Too many attempts. Please wait a few minutes and try again.");
+      else setPasswordError("Couldn't check the password right now. Please try again.");
     }
   };
 
@@ -1535,6 +1545,10 @@ export default function Flip() {
             <div className="flipbook-modal-body">
               <input
                 type="password"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                autoComplete="off"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handlePasswordSubmit()}

@@ -219,6 +219,28 @@ function generateSlug(title) {
     .replace(/-+/g, "-");
 }
 
+// A flipbook's address must be unique: re-uploading a report with the same
+// title used to create a second flipbook at the same address, and the page
+// and its download password could then come from different uploads.
+async function uniqueSlug(base, excludeId = null) {
+  const root = base || "flipbook";
+  const [rows] = await db.query(
+    "SELECT id, title_slug FROM pdf WHERE title_slug = ? OR title_slug LIKE ?",
+    [root, `${root}-%`]
+  );
+  const taken = new Set(
+    rows.filter((r) => String(r.id) !== String(excludeId)).map((r) => r.title_slug)
+  );
+  if (!taken.has(root)) return root;
+  for (let n = 2; ; n++) if (!taken.has(`${root}-${n}`)) return `${root}-${n}`;
+}
+
+// Saved without surrounding spaces, which are easy to type by accident.
+const hashPassword = (value) => {
+  const pw = String(value || "").trim();
+  return pw ? bcrypt.hashSync(pw, 10) : null;
+};
+
 async function readS3Object(key) {
   const res = await s3Client.send(
     new GetObjectCommand({ Bucket: process.env.AWS_S3_BUCKET_NAME, Key: key })
@@ -356,8 +378,8 @@ export async function POST(req) {
 
     // Insert DB record
     await ensureFlipbookColumns();
-    const slug = generateSlug(title);
-    const hashed = password ? bcrypt.hashSync(password, 10) : null;
+    const slug = await uniqueSlug(generateSlug(title));
+    const hashed = hashPassword(password);
     const [result] = await db.query(
       `INSERT INTO pdf (content, title, title_slug, password, page_format,
                         watermark, prepared_for, watermarked_content,
@@ -416,7 +438,7 @@ export async function PUT(req) {
 
     await ensureFlipbookColumns();
     const [[existing]] = await db.query(
-      `SELECT content, watermark, prepared_for, watermarked_content, flatten, protect_status
+      `SELECT content, title_slug, watermark, prepared_for, watermarked_content, flatten, protect_status
        FROM pdf WHERE id = ?`,
       [id]
     );
@@ -439,7 +461,10 @@ export async function PUT(req) {
     const flatten =
       flattenField === null ? Number(existing.flatten) === 1 : flattenField === "1";
 
-    const slug = generateSlug(title);
+    // Keep the address unless the title changed (links keep working).
+    const baseSlug = generateSlug(title);
+    const slug =
+      baseSlug === existing.title_slug ? existing.title_slug : await uniqueSlug(baseSlug, id);
     const updates = [];
     const params = [title, slug];
 
@@ -523,8 +548,8 @@ export async function PUT(req) {
     params.push(watermark ? 1 : 0, preparedFor || null, flatten ? 1 : 0);
 
     // Handle password change
-    if (password) {
-      const hashed = bcrypt.hashSync(password, 10);
+    if (String(password || "").trim()) {
+      const hashed = hashPassword(password);
       updates.push("password = ?");
       params.push(hashed);
     }

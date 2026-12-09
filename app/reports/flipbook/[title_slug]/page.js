@@ -44,7 +44,7 @@ function describe(title) {
 // (for example at build time) gives { found: null } instead of an error.
 const getFlipbook = cache(async (slug) => {
   try {
-    const [rows] = await db.query("SELECT * FROM pdf WHERE title_slug = ? LIMIT 1", [slug]);
+    const [rows] = await db.query("SELECT * FROM pdf WHERE title_slug = ? ORDER BY id DESC LIMIT 1", [slug]);
     const row = rows[0] ? toPublicFlipbook(rows[0]) : null;
     return {
       found: Boolean(row),
