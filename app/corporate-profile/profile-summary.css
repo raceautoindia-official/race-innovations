@@ -1,0 +1,190 @@
+/* Text version of the corporate profile, below the page-flip viewer. */
+.cps {
+  background: #ffffff;
+  padding: 56px 20px 72px;
+  color: #1f2937;
+}
+
+.cps-inner {
+  max-width: 980px;
+  margin: 0 auto;
+  font-size: 16px;
+  line-height: 1.7;
+}
+
+.cps-head {
+  margin-bottom: 36px;
+  padding-bottom: 28px;
+  border-bottom: 1px solid #e5e9f2;
+}
+
+.cps-eyebrow {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #2f45bf;
+}
+
+.cps h1 {
+  margin: 0 0 14px;
+  font-size: clamp(1.8rem, 3.2vw, 2.6rem);
+  font-weight: 800;
+  line-height: 1.15;
+  color: #0b1220;
+}
+
+.cps-lead {
+  margin: 0;
+  font-size: 18px;
+  color: #475569;
+}
+
+.cps h2 {
+  margin: 40px 0 12px;
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: #0b1220;
+}
+
+.cps h3 {
+  margin: 22px 0 8px;
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: #1b2a86;
+}
+
+.cps a {
+  color: #2f45bf;
+  font-weight: 600;
+}
+
+.cps-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 40px;
+}
+
+.cps-grid > div > h2:first-child,
+.cps-grid > div > h3:first-child {
+  margin-top: 0;
+}
+
+.cps-list {
+  margin: 0 0 12px;
+  padding-left: 20px;
+}
+
+.cps-list li {
+  margin-bottom: 6px;
+}
+
+.cps-list ul {
+  margin-top: 6px;
+  padding-left: 20px;
+}
+
+.cps-service {
+  margin-bottom: 8px;
+}
+
+.cps-offerings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+  margin: 10px 0 0;
+}
+
+.cps-offerings > div {
+  padding: 16px 18px;
+  border: 1px solid #e5e9f2;
+  border-radius: 12px;
+  background: #f8faff;
+}
+
+.cps-offerings dt {
+  margin-bottom: 6px;
+  font-weight: 700;
+  color: #0b1220;
+}
+
+.cps-offerings dd {
+  margin: 0;
+  font-size: 15px;
+  color: #475569;
+}
+
+.cps-quotes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.cps-quotes figure {
+  margin: 0;
+  padding: 20px;
+  border-left: 4px solid #2f45bf;
+  border-radius: 0 12px 12px 0;
+  background: #f8faff;
+}
+
+.cps-quotes blockquote {
+  margin: 0 0 12px;
+  font-size: 15px;
+  color: #334155;
+}
+
+.cps-quotes figcaption {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0b1220;
+}
+
+.cps-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-top: 44px;
+  padding: 24px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #f3f6fd 0%, #e9eefb 100%);
+}
+
+.cps-cta p {
+  flex: 1 1 260px;
+  margin: 0;
+  font-weight: 700;
+  color: #0b1220;
+}
+
+.cps .cps-btn {
+  display: inline-block;
+  padding: 10px 20px;
+  border-radius: 999px;
+  background: #2f45bf;
+  color: #ffffff;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.cps .cps-btn-ghost {
+  background: transparent;
+  color: #2f45bf;
+  border: 1px solid #2f45bf;
+}
+
+@media (max-width: 767px) {
+  .cps {
+    padding: 40px 16px 56px;
+  }
+
+  .cps-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cps-lead {
+    font-size: 16px;
+  }
+}

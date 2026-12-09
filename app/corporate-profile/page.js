@@ -4,11 +4,12 @@ import React from 'react';
 
 
 import Video from "./Video";
+import ProfileSummary from "./ProfileSummary";
 import JsonLd from "../components/JsonLd";
 import { pageMetadata, breadcrumbJsonLd } from "../../lib/seo";
 
 const description =
-  "Read the RACE Innovations corporate profile online in a page-flip viewer or download it as a PDF, for an overview of the company and what it offers.";
+  "RACE Innovations corporate profile: vision and mission, Connect, Intellect and Technic services, syndicated research and clients. Read online or as a PDF.";
 
 export const metadata = pageMetadata({
   path: "/corporate-profile",
@@ -30,6 +31,7 @@ function ContactPage() {
       <Navbar />
       <div className="main-content">
    <Video/>
+   <ProfileSummary />
     </div>
       <Footer />
     </>
