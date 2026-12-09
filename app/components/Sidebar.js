@@ -1,26 +1,13 @@
 import Image from "next/image";
 import Link from "next/link";
-import {
-  MdDashboard,
-  MdArticle,
-  MdAssessment,
-  MdImage,
-  MdAttachMoney,
-  MdHome,
-  MdSettings,
-  MdInsights,
-} from "react-icons/md";
+import { MdArticle, MdAssessment, MdImage, MdInsights } from "react-icons/md";
 
 const navLinks = [
-  { href: "/dashboard", Icon: MdDashboard, text: "Dashboard" },
   { href: "/admin/posts/new", Icon: MdArticle, text: "Blog" },
   { href: "/admin/report", Icon: MdAssessment, text: "Reports" },
   { href: "/admin/analytics", Icon: MdInsights, text: "Analytics" },
   { href: "/admin/gallery", Icon: MdImage, text: "Gallery" },
-  { href: "/admin/funding", Icon: MdAttachMoney, text: "Funding" },
   { href: "/admin/posts/new", Icon: MdArticle, text: "Posts" },
-   { href: "/homepage", Icon: MdHome, text: "HomePage" },
-  { href: "/settings", Icon: MdSettings, text: "Settings" },
 ];
 
 export default function Sidebar() {
