@@ -52,6 +52,7 @@ export default function PdfUpload() {
   const [pageFormat, setPageFormat] = useState("");
   const [watermark, setWatermark] = useState(false);
   const [preparedFor, setPreparedFor] = useState("");
+  const [flatten, setFlatten] = useState(false);
   const [files, setFiles] = useState([]);
   const [uploading, setUploading] = useState(false);
 
@@ -61,6 +62,7 @@ export default function PdfUpload() {
   const [editFormat, setEditFormat] = useState("");
   const [editWatermark, setEditWatermark] = useState(false);
   const [editPreparedFor, setEditPreparedFor] = useState("");
+  const [editFlatten, setEditFlatten] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const editFileRef = useRef();
 
@@ -85,6 +87,15 @@ export default function PdfUpload() {
     setCurrentPage(1);
   }, [searchText, perPage]);
 
+  // While a non-editable copy is being made, refresh the list now and then
+  // so its status changes from "Processing" by itself.
+  const anyProcessing = files.some((f) => f.protection === "processing");
+  useEffect(() => {
+    if (!anyProcessing) return undefined;
+    const timer = setInterval(fetchFiles, 10000);
+    return () => clearInterval(timer);
+  }, [anyProcessing]);
+
   const handleUpload = async () => {
     if (!selectedFile || !title.trim())
       return toast.error("Select file & enter title");
@@ -96,17 +107,19 @@ export default function PdfUpload() {
     fd.append("page_format", pageFormat);
     fd.append("watermark", watermark ? "1" : "0");
     fd.append("prepared_for", preparedFor);
+    fd.append("flatten", flatten ? "1" : "0");
     try {
       const res = await fetch("/api/flipbook", { method: "POST", body: fd });
       const json = await res.json();
       if (res.ok) {
-        toast.success("Uploaded!");
+        toast.success(json.processing ? json.message : "Uploaded!");
         fetchFiles();
         setTitle("");
         setPassword("");
         setPageFormat("");
         setWatermark(false);
         setPreparedFor("");
+        setFlatten(false);
         setSelectedFile(null);
       } else {
         toast.error(json.error || "Upload failed");
@@ -126,6 +139,7 @@ export default function PdfUpload() {
     setEditFormat(f.page_format || "");
     setEditWatermark(Number(f.watermark) === 1);
     setEditPreparedFor(f.prepared_for || "");
+    setEditFlatten(Number(f.flatten) === 1);
     setShowModal(true);
   };
 
@@ -138,6 +152,7 @@ export default function PdfUpload() {
     fd.append("page_format", editFormat);
     fd.append("watermark", editWatermark ? "1" : "0");
     fd.append("prepared_for", editPreparedFor);
+    fd.append("flatten", editFlatten ? "1" : "0");
     if (editFileRef.current.files[0])
       fd.append("pdf", editFileRef.current.files[0]);
     setUploading(true);
@@ -145,7 +160,7 @@ export default function PdfUpload() {
       const res = await fetch("/api/flipbook", { method: "PUT", body: fd });
       const json = await res.json();
       if (res.ok) {
-        toast.success("Updated!");
+        toast.success(json.processing ? json.message : "Updated!");
         fetchFiles();
         setShowModal(false);
         setEditIdx(null);
@@ -283,6 +298,27 @@ export default function PdfUpload() {
                 </>
               )}
 
+              <div className="form-check mb-1">
+                <input
+                  className="form-check-input"
+                  type="checkbox"
+                  id="upload-flatten"
+                  checked={flatten}
+                  onChange={(e) => setFlatten(e.target.checked)}
+                />
+                <label
+                  className="form-check-label small fw-semibold"
+                  htmlFor="upload-flatten"
+                >
+                  Make non-editable
+                </label>
+              </div>
+              <div className="form-text mb-2">
+                Turns every page into a picture, so text can&apos;t be copied
+                or edited and the watermark can&apos;t be removed. The file gets
+                bigger and takes a minute or two to prepare after upload.
+              </div>
+
               <label className="form-label small fw-semibold">File</label>
               <input
                 type="file"
@@ -384,6 +420,30 @@ export default function PdfUpload() {
                                     }
                                   >
                                     Watermarked
+                                  </span>
+                                ) : null}
+                                {Number(f.flatten) === 1 && f.protection === "ready" ? (
+                                  <span
+                                    className="badge bg-dark ms-1"
+                                    title="Pages are pictures: no text to copy or edit"
+                                  >
+                                    Non-editable
+                                  </span>
+                                ) : null}
+                                {f.protection === "processing" ? (
+                                  <span
+                                    className="badge bg-warning text-dark ms-1"
+                                    title="Making the protected copy; the flipbook goes live when it's ready"
+                                  >
+                                    Processing…
+                                  </span>
+                                ) : null}
+                                {f.protection === "failed" ? (
+                                  <span
+                                    className="badge bg-danger ms-1"
+                                    title="The protected copy couldn't be made. Open Edit and save again, or upload the file again."
+                                  >
+                                    Protection failed
                                   </span>
                                 ) : null}
                               </td>
@@ -575,6 +635,27 @@ export default function PdfUpload() {
                     </div>
                   </>
                 )}
+
+                <div className="form-check mb-1">
+                  <input
+                    className="form-check-input"
+                    type="checkbox"
+                    id="edit-flatten"
+                    checked={editFlatten}
+                    onChange={(e) => setEditFlatten(e.target.checked)}
+                  />
+                  <label
+                    className="form-check-label small fw-semibold"
+                    htmlFor="edit-flatten"
+                  >
+                    Make non-editable
+                  </label>
+                </div>
+                <div className="form-text mb-2">
+                  Turns every page into a picture, so text can&apos;t be copied
+                  or edited and the watermark can&apos;t be removed. The file gets
+                  bigger and takes a minute or two to prepare after upload.
+                </div>
 
                 <label className="form-label small fw-semibold">
                   Replace file (optional)

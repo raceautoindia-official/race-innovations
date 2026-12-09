@@ -194,7 +194,7 @@
 
 export const runtime = "nodejs";
 
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import db from "../../../lib/db";
 import { v4 as uuidv4 } from "uuid";
 import { s3Client } from "../../../lib/s3Client";
@@ -203,6 +203,7 @@ import bcrypt from "bcryptjs";
 import libre from "libreoffice-convert";
 import path from "path";
 import { watermarkPdf } from "../../../lib/pdf-watermark";
+import { flattenPdf } from "../../../lib/pdf-flatten";
 import {
   ensureFlipbookColumns,
   toPublicFlipbook,
@@ -245,6 +246,38 @@ function watermarkFailed(err) {
   );
 }
 
+// Non-editable copies take a while (about a second per 6 pages), so they're
+// made after the response is sent. The row's protect_status holds this job's
+// token; the result is only saved if it still does, so a newer edit that
+// started another job wins. Until then the public API serves no file (or the
+// previous protected copy), never the editable original.
+function scheduleNonEditableCopy(id, source, { watermark, preparedFor, token }) {
+  after(async () => {
+    try {
+      let bytes = source;
+      if (watermark) bytes = await watermarkPdf(bytes, preparedFor);
+      bytes = await flattenPdf(bytes);
+      const key = await uploadWatermarkedCopy(bytes);
+      await db.query(
+        `UPDATE pdf SET watermarked_content = ?, protect_status = NULL
+         WHERE id = ? AND protect_status = ?`,
+        [key, id, token]
+      );
+    } catch (err) {
+      console.error(`Non-editable copy failed for flipbook ${id}:`, err);
+      await db
+        .query(`UPDATE pdf SET protect_status = ? WHERE id = ? AND protect_status = ?`, [
+          `failed: ${String(err?.message || err).slice(0, 200)}`,
+          id,
+          token,
+        ])
+        .catch(() => {});
+    }
+  });
+}
+
+const newJobToken = () => `processing:${uuidv4()}`;
+
 export const config = { api: { bodyParser: false } };
 
 // ── GET ────────────────────────────────────────────────────────────────────────
@@ -268,6 +301,7 @@ export async function POST(req) {
     const page_format = formData.get("page_format");
     const watermark = formData.get("watermark") === "1";
     const preparedFor = String(formData.get("prepared_for") || "").trim();
+    const flatten = formData.get("flatten") === "1";
 
     if (!file || typeof file === "string") {
       return NextResponse.json({ error: "No file uploaded" }, { status: 400 });
@@ -292,6 +326,8 @@ export async function POST(req) {
 
     // Stamp before uploading anything, so a PDF that can't be stamped
     // (e.g. an encrypted one) doesn't leave an orphaned upload behind.
+    // For a non-editable copy this only checks it can be stamped; the copy
+    // itself (stamp + pictures) is made in the background below.
     let stamped = null;
     if (watermark) {
       try {
@@ -300,6 +336,8 @@ export async function POST(req) {
         return watermarkFailed(err);
       }
     }
+    if (flatten) stamped = null;
+    const jobToken = flatten ? newJobToken() : null;
 
     // Prepare S3 key
     const uuidName = `${uuidv4()}${ext}`;
@@ -320,10 +358,11 @@ export async function POST(req) {
     await ensureFlipbookColumns();
     const slug = generateSlug(title);
     const hashed = password ? bcrypt.hashSync(password, 10) : null;
-    await db.query(
+    const [result] = await db.query(
       `INSERT INTO pdf (content, title, title_slug, password, page_format,
-                        watermark, prepared_for, watermarked_content)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                        watermark, prepared_for, watermarked_content,
+                        flatten, protect_status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         s3Key,
         title,
@@ -333,8 +372,26 @@ export async function POST(req) {
         watermark ? 1 : 0,
         preparedFor || null,
         watermarkedKey,
+        flatten ? 1 : 0,
+        jobToken,
       ]
     );
+
+    if (flatten) {
+      scheduleNonEditableCopy(result.insertId, buffer, {
+        watermark,
+        preparedFor,
+        token: jobToken,
+      });
+      return NextResponse.json(
+        {
+          message:
+            "File uploaded. The non-editable copy is being made and will be live in a minute or two.",
+          processing: true,
+        },
+        { status: 201 }
+      );
+    }
 
     return NextResponse.json({ message: "File uploaded!" }, { status: 201 });
   } catch (error) {
@@ -359,7 +416,7 @@ export async function PUT(req) {
 
     await ensureFlipbookColumns();
     const [[existing]] = await db.query(
-      `SELECT content, watermark, prepared_for, watermarked_content
+      `SELECT content, watermark, prepared_for, watermarked_content, flatten, protect_status
        FROM pdf WHERE id = ?`,
       [id]
     );
@@ -378,6 +435,9 @@ export async function PUT(req) {
       preparedForField === null
         ? existing.prepared_for || ""
         : String(preparedForField).trim();
+    const flattenField = formData.get("flatten");
+    const flatten =
+      flattenField === null ? Number(existing.flatten) === 1 : flattenField === "1";
 
     const slug = generateSlug(title);
     const updates = [];
@@ -404,22 +464,32 @@ export async function PUT(req) {
       }
     }
 
-    // Re-stamp when the file, the client name or the setting changed.
+    // Rebuild the protected copy when the file, the client name or either
+    // setting changed (or the last attempt failed).
+    const wantsCopy = watermark || flatten;
+    const copyOutdated =
+      buffer ||
+      Number(existing.watermark) !== (watermark ? 1 : 0) ||
+      Number(existing.flatten) !== (flatten ? 1 : 0) ||
+      !existing.watermarked_content ||
+      String(existing.protect_status || "").startsWith("failed") ||
+      (watermark && (existing.prepared_for || "") !== preparedFor);
     let stamped = null;
-    const needsStamp =
-      watermark &&
-      (buffer ||
-        Number(existing.watermark) !== 1 ||
-        !existing.watermarked_content ||
-        (existing.prepared_for || "") !== preparedFor);
-    if (needsStamp) {
-      const source = buffer || (await readS3Object(existing.content));
-      try {
-        stamped = await watermarkPdf(source, preparedFor);
-      } catch (err) {
-        return watermarkFailed(err);
+    let copySource = null;
+    if (wantsCopy && copyOutdated) {
+      copySource = buffer || (await readS3Object(existing.content));
+      // Stamp now even for a non-editable copy: it fails fast on a PDF that
+      // can't be stamped. The pictures are made in the background.
+      if (watermark) {
+        try {
+          stamped = await watermarkPdf(copySource, preparedFor);
+        } catch (err) {
+          return watermarkFailed(err);
+        }
       }
     }
+    const jobToken = flatten && wantsCopy && copyOutdated ? newJobToken() : null;
+    if (jobToken) stamped = null;
 
     if (buffer) {
       const uuidName = `${uuidv4()}${ext}`;
@@ -438,15 +508,19 @@ export async function PUT(req) {
       params.push(s3Key);
     }
 
-    // Handle watermark
-    if (stamped) {
-      updates.push("watermarked_content = ?");
+    // Protected copy. A non-editable one is made in the background; the
+    // previous protected copy (if any) stays live until it's ready.
+    if (jobToken) {
+      updates.push("protect_status = ?");
+      params.push(jobToken);
+    } else if (stamped) {
+      updates.push("watermarked_content = ?", "protect_status = NULL");
       params.push(await uploadWatermarkedCopy(stamped));
-    } else if (!watermark) {
-      updates.push("watermarked_content = NULL");
+    } else if (!wantsCopy) {
+      updates.push("watermarked_content = NULL", "protect_status = NULL");
     }
-    updates.push("watermark = ?", "prepared_for = ?");
-    params.push(watermark ? 1 : 0, preparedFor || null);
+    updates.push("watermark = ?", "prepared_for = ?", "flatten = ?");
+    params.push(watermark ? 1 : 0, preparedFor || null, flatten ? 1 : 0);
 
     // Handle password change
     if (password) {
@@ -470,6 +544,18 @@ export async function PUT(req) {
     params.push(id);
 
     await db.query(updateSql, params);
+
+    if (jobToken) {
+      scheduleNonEditableCopy(id, copySource, { watermark, preparedFor, token: jobToken });
+      return NextResponse.json(
+        {
+          message:
+            "Saved. The non-editable copy is being made and will be live in a minute or two.",
+          processing: true,
+        },
+        { status: 200 }
+      );
+    }
 
     return NextResponse.json({ message: "File updated!" }, { status: 200 });
   } catch (error) {
